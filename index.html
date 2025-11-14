@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Device Borrowing</title>
+<style>
+  :root {
+    --primary:#2a66f5; --text:#1f2328; --bg:#f6f7fb; --card:#fff; --muted:#667085; --danger:#d12a2a; --ok:#157b4b;
+  }
+  * { box-sizing:border-box; }
+  body { font-family: -apple-system, system-ui, Segoe UI, Roboto, sans-serif; margin:0; background:var(--bg); color:var(--text); }
+  header { background:var(--primary); color:white; padding:16px; }
+  header h1 { margin:0; font-size:20px; }
+  main { max-width:900px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border-radius:14px; padding:16px; margin-bottom:16px; box-shadow:0 8px 20px rgba(0,0,0,0.06); }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .row-3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; }
+  label { font-weight:600; display:block; margin-bottom:6px; }
+  input, select, button { width:100%; padding:12px; border-radius:10px; border:1px solid #d0d5dd; font-size:16px; }
+  input:focus, select:focus { outline:3px solid rgba(42,102,245,0.2); border-color:var(--primary); }
+  button { border:none; font-weight:700; background:var(--primary); color:white; }
+  button.secondary { background:#555; }
+  button.ghost { background:#f0f2f7; color:#111; border:1px solid #d0d5dd; }
+  .hidden { display:none; }
+  .list-item { display:flex; align-items:center; justify-content:space-between; padding:10px; border-bottom:1px solid #eee; }
+  .sub { color:var(--muted); font-size:14px; }
+  .badge { padding:4px 8px; border-radius:999px; font-size:12px; font-weight:700; }
+  .badge.overdue { background:#ffe3e3; color:var(--danger); border:1px solid #ffb3b3; }
+  .badge.ok { background:#e5f5ec; color:var(--ok); border:1px solid #bfe6d2; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; }
+  footer { text-align:center; color:#8a8f98; padding:12px; font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Device Borrowing</h1>
+</header>
+
+<main>
+  <div class="card">
+    <div class="row">
+      <button id="btnBorrow">Borrow</button>
+      <button id="btnReturn" class="secondary">Return</button>
+    </div>
+  </div>
+
+  <!-- Borrow Section -->
+  <section id="borrowSection" class="card hidden" aria-label="Borrow a device">
+    <h2>Borrow a device</h2>
+    <div class="row">
+      <div>
+        <label for="studentName">Student name</label>
+        <input id="studentName" placeholder="Type full name" autocomplete="name" />
+      </div>
+      <div>
+        <label for="deviceId">Device number</label>
+        <input id="deviceId" placeholder="Type asset number/barcode value" inputmode="numeric" />
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label for="dueDate">Due date</label>
+        <input id="dueDate" type="date" />
+      </div>
+      <div>
+        <label for="notes">Notes (optional)</label>
+        <input id="notes" placeholder="Reason, condition, etc." />
+      </div>
+    </div>
+    <br />
+    <div class="row">
+      <button id="submitBorrow">Submit Borrow</button>
+      <button id="clearBorrow" class="ghost">Clear</button>
+    </div>
+  </section>
+
+  <!-- Return Section -->
+  <section id="returnSection" class="card hidden" aria-label="Return a device">
+    <h2>Return a device</h2>
+    <div class="row">
+      <div>
+        <label for="returnDeviceId">Device number</label>
+        <input id="returnDeviceId" placeholder="Type asset number/barcode value" inputmode="numeric" />
+      </div>
+      <div>
+        <label for="returnedBy">Returned by (optional)</label>
+        <input id="returnedBy" placeholder="Student or staff name" />
+      </div>
+    </div>
+    <br />
+    <div class="row">
+      <button id="submitReturn">Submit Return</button>
+      <button id="clearReturn" class="ghost">Clear</button>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h3>Currently Borrowed</h3>
+      <div class="actions">
+        <input id="searchBorrow" placeholder="Search by student/device…" />
+        <select id="filterStatus">
+          <option value="all">All</option>
+          <option value="overdue">Overdue</option>
+          <option value="dueToday">Due today</option>
+          <option value="ok">Not overdue</option>
+        </select>
+        <button id="exportCsv" class="ghost">Export CSV</button>
+        <button id="clearAll" class="ghost">Clear all (local)</button>
+      </div>
+      <div id="borrowList"></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Local-only demo. Data is stored in this iPad’s browser (localStorage).
+</footer>
+
+<script>
+/* ---- Simple local store (replace with SharePoint later) ---- */
+const store = {
+  key: 'borrowings_v1',
+  get() { return JSON.parse(localStorage.getItem(store.key) || '[]'); },
+  set(d) { localStorage.setItem(store.key, JSON.stringify(d)); },
+  add(rec) { const d = store.get(); d.push(rec); store.set(d); },
+  returnDevice(deviceId, returnedBy) {
+    const d = store.get();
+    const idx = d.findIndex(r => r.deviceId === deviceId && r.returnedAt === null);
+    if (idx >= 0) {
+      d[idx].returnedAt = new Date().toISOString();
+      if (returnedBy) d[idx].returnedBy = returnedBy;
+      store.set(d);
+      return true;
+    }
+    return false;
+  },
+  clear() { localStorage.removeItem(store.key); }
+};
+const uuid = () => (crypto?.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
+
+/* ---- UI elements ---- */
+const $ = sel => document.querySelector(sel);
+const borrowSection = $('#borrowSection');
+const returnSection = $('#returnSection');
+$('#btnBorrow').onclick = () => { borrowSection.classList.remove('hidden'); returnSection.classList.add('hidden'); };
+$('#btnReturn').onclick = () => { returnSection.classList.remove('hidden'); borrowSection.classList.add('hidden'); renderBorrowList(); };
+
+const studentName = $('#studentName');
+const deviceId = $('#deviceId');
+const dueDate = $('#dueDate');
+const notes = $('#notes');
+const submitBorrow = $('#submitBorrow');
+const clearBorrow = $('#clearBorrow');
+
+const returnDeviceId = $('#returnDeviceId');
+const returnedBy = $('#returnedBy');
+const submitReturn = $('#submitReturn');
+const clearReturn = $('#clearReturn');
+const borrowList = $('#borrowList');
+const searchBorrow = $('#searchBorrow');
+const filterStatus = $('#filterStatus');
+const exportCsv = $('#exportCsv');
+const clearAll = $('#clearAll');
+
+/* ---- Defaults ---- */
+// Set default due date = tomorrow
+const tomorrow = new Date(Date.now() + 24*60*60*1000);
+dueDate.value = tomorrow.toISOString().slice(0,10);
+
+/* ---- Helpers ---- */
+const isOverdue = rec => rec.returnedAt === null && new Date(rec.dueAt).getTime() < Date.now();
+const isDueToday = rec => rec.returnedAt === null && new Date(rec.dueAt).toDateString() === new Date().toDateString();
+
+function toast(msg) { alert(msg); } // simple for now
+
+function renderBorrowList() {
+  const q = (searchBorrow.value || '').toLowerCase();
+  const filt = filterStatus.value;
+  const data = store.get().filter(r => r.returnedAt === null);
+
+  let rows = data.filter(r => {
+    const matches = `${r.studentName} ${r.studentId||''} ${r.deviceId}`.toLowerCase().includes(q);
+    if (!matches) return false;
+    if (filt === 'overdue') return isOverdue(r);
+    if (filt === 'dueToday') return isDueToday(r);
+    if (filt === 'ok') return !isOverdue(r) && !isDueToday(r);
+    return true;
+  });
+
+  borrowList.innerHTML = rows.length ? '' : '<em class="sub">No active borrows.</em>';
+
+  rows.sort((a,b) => new Date(a.dueAt) - new Date(b.dueAt));
+
+  for (const r of rows) {
+    const div = document.createElement('div');
+    div.className = 'list-item';
+    const badgeClass = isOverdue(r) ? 'overdue' : (isDueToday(r) ? 'overdue' : 'ok');
+    const badgeText = isOverdue(r) ? 'Overdue' : (isDueToday(r) ? 'Due today' : 'Active');
+    div.innerHTML = `
+      <div>
+        <div><strong>${r.studentName}</strong> — Device <strong>${r.deviceId}</strong></div>
+        <div class="sub">Borrowed: ${new Date(r.borrowedAt).toLocaleString()} • Due: ${new Date(r.dueAt).toLocaleDateString()}</div>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="badge ${badgeClass}">${badgeText}</span>
+        <button class="ghost" data-device="${r.deviceId}">Mark Returned</button>
+      </div>
+    `;
+    const btn = div.querySelector('button');
+    btn.onclick = () => {
+      const ok = store.returnDevice(r.deviceId, 'Quick return');
+      toast(ok ? 'Return recorded.' : 'Could not mark return.');
+      renderBorrowList();
+    };
+    borrowList.appendChild(div);
+  }
+}
+
+/* ---- Borrow submit ---- */
+submitBorrow.onclick = () => {
+  const sName = studentName.value.trim();
+  const dId = deviceId.value.trim();
+  const dDate = new Date(dueDate.value);
+  if (!sName || !dId || isNaN(dDate.getTime())) {
+    toast('Please enter student name, device number, and a valid due date.');
+    return;
+  }
+  store.add({
+    borrowId: uuid(),
+    studentName: sName,
+    studentId: null,       // optional later
+    deviceId: dId,
+    borrowedAt: new Date().toISOString(),
+    dueAt: dDate.toISOString(),
+    returnedAt: null,
+    notes: notes.value.trim() || null
+  });
+  toast('Borrow recorded.');
+  studentName.value = '';
+  deviceId.value = '';
+  notes.value = '';
+  // keep due date as-is for next borrow
+};
+
+/* ---- Return submit ---- */
+submitReturn.onclick = () => {
+  const dId = returnDeviceId.value.trim();
+  const who = returnedBy.value.trim();
+  if (!dId) { toast('Enter the device number to return.'); return; }
+  const ok = store.returnDevice(dId, who);
+  toast(ok ? 'Return recorded.' : 'No active borrow found for that device.');
+  returnDeviceId.value = '';
+  returnedBy.value = '';
+  renderBorrowList();
+};
+
+/* ---- small utilities ---- */
+clearBorrow.onclick = () => { studentName.value=''; deviceId.value=''; notes.value=''; };
+clearReturn.onclick = () => { returnDeviceId.value=''; returnedBy.value=''; };
+
+searchBorrow.oninput = renderBorrowList;
+filterStatus.onchange = renderBorrowList;
+
+exportCsv.onclick = () => {
+  const rows = store.get();
+  const headers = ['BorrowId','StudentName','DeviceId','BorrowedAt','DueAt','ReturnedAt','Notes'];
+  const lines = [headers.join(',')];
+  for (const r of rows) {
+    lines.push([
+      r.borrowId,
+      `"${(r.studentName||'').replace(/"/g,'""')}"`,
+      `"${(r.deviceId||'').replace(/"/g,'""')}"`,
+      r.borrowedAt,
+      r.dueAt,
+      r.returnedAt || '',
+      `"${(r.notes||'').replace(/"/g,'""')}"`
+    ].join(','));
+  }
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'borrowings.csv'; a.click();
+  URL.revokeObjectURL(url);
+};
+
+clearAll.onclick = () => {
+  if (confirm('This will clear all locally stored records on this iPad. Continue?')) {
+    store.clear(); renderBorrowList();
+    toast('All local records cleared.');
+  }
+};
+
+// Show Return by default on first load to help staff
+window.addEventListener('load', () => {
+  returnSection.classList.remove('hidden');
+  borrowSection.classList.add('hidden');
+  renderBorrowList();
+});
+</script>
+</body>
+</html>
